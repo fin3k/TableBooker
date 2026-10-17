@@ -1,0 +1,12 @@
+3,5,7,9 - diody czerwone
+11 - dioda zielona
+12 - dioda biała
+16 - przycisk zielony
+18 - przycisk czerwony
+
+Settings: 
+
+Board:	ESP32S2 Dev Module
+USB CDC On Boot:	Enabled
+Upload Mode:	Internal USB
+Port:	port COM widoczny po sekwencji BOOT + RESET
