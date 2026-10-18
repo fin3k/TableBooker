@@ -1,6 +1,8 @@
 
 #include <Arduino.h>
+
 #define BUZZER_ON 0
+#define OCCUPIED_TIME_MINUTES 20UL
 
 // Pin configuration
 const int redLedPins[] = {3, 5, 7, 9};
@@ -13,6 +15,20 @@ const int buzzerPin = 33;
 
 const int redLedCount = 4;
 
+// Occupancy timer configuration
+const unsigned long occupiedDurationMs =
+    OCCUPIED_TIME_MINUTES * 60UL * 1000UL;
+
+const unsigned long ledIntervalMs =
+    occupiedDurationMs / 4UL;
+
+const unsigned long finalBlinkDurationMs =
+    occupiedDurationMs / 20UL;
+
+const unsigned long blinkIntervalMs = 500UL;
+
+unsigned long occupiedStartTime = 0;
+
 // State machine
 enum SystemState {
   WAITING_FOR_CONNECTION,
@@ -23,7 +39,7 @@ enum SystemState {
 SystemState currentState = WAITING_FOR_CONNECTION;
 
 // Button handling
-const unsigned long debounceDelay = 50;
+const unsigned long debounceDelay = 50UL;
 
 struct Button {
   int pin;
@@ -40,12 +56,58 @@ bool freePressed = false;
 bool occupiedPressed = false;
 
 // Buzzer timing
-const unsigned long beepDuration = 150;
-const unsigned long beepPause = 50;
+const unsigned long beepDuration = 150UL;
+const unsigned long beepPause = 50UL;
 
 int beepsRemaining = 0;
 bool buzzerOn = false;
 unsigned long buzzerTimer = 0;
+
+
+// Convert state to a readable string
+const char* stateName(SystemState state) {
+  switch (state) {
+    case WAITING_FOR_CONNECTION:
+      return "WAITING_FOR_CONNECTION";
+
+    case FREE:
+      return "FREE";
+
+    case OCCUPIED:
+      return "OCCUPIED";
+
+    default:
+      return "UNKNOWN";
+  }
+}
+
+
+// Change state and print the transition
+void setState(SystemState newState) {
+  if (currentState == newState) {
+    return;
+  }
+
+  SystemState previousState = currentState;
+  currentState = newState;
+
+  Serial.print("[STATE] ");
+  Serial.print(stateName(previousState));
+  Serial.print(" -> ");
+  Serial.println(stateName(currentState));
+
+  if (currentState == OCCUPIED) {
+    occupiedStartTime = millis();
+
+    Serial.print("[TIMER] Occupied timer started: ");
+    Serial.print(OCCUPIED_TIME_MINUTES);
+    Serial.println(" minutes");
+  }
+
+  if (currentState == FREE) {
+    Serial.println("[TIMER] Occupied timer stopped/reset");
+  }
+}
 
 
 // Initialize hardware
@@ -66,10 +128,10 @@ void setup() {
   pinMode(buzzerPin, OUTPUT);
   digitalWrite(buzzerPin, LOW);
 
-  updateLeds();
+  Serial.println();
+  Serial.println("[SYSTEM] TableBooker starting");
+  Serial.println("[SYSTEM] Initial state: WAITING_FOR_CONNECTION");
 
-  // Temporary startup behavior until Wi-Fi is implemented.
-  currentState = FREE;
   updateLeds();
 }
 
@@ -99,49 +161,97 @@ bool handleButton(Button &button) {
 
 
 // Update state machine
+
 void updateStateMachine() {
   switch (currentState) {
     case WAITING_FOR_CONNECTION:
       // Wi-Fi connection logic will be implemented here.
-      // For now, transition to FREE immediately.
-      currentState = FREE;
+      // Temporary behavior: proceed to FREE.
+      setState(FREE);
       break;
 
     case FREE:
       if (occupiedPressed) {
-        currentState = OCCUPIED;
-        Serial.println("Table is now occupied.");
+        setState(OCCUPIED);
+
 #if BUZZER_ON
         startBeeps(1);
 #endif
       }
       break;
 
-    case OCCUPIED:
+    case OCCUPIED: {
+      unsigned long elapsed = millis() - occupiedStartTime;
+      bool timerExpired = elapsed >= occupiedDurationMs;
+
       if (freePressed) {
-        currentState = FREE;
-        Serial.println("Table is now free.");
+        Serial.println("[EVENT] FREE button pressed");
+        setState(FREE);
+
+#if BUZZER_ON
+        startBeeps(2);
+#endif
+      } else if (timerExpired) {
+        Serial.println("[TIMER] Time expired");
+        setState(FREE);
+
 #if BUZZER_ON
         startBeeps(2);
 #endif
       }
+
       break;
+    }
   }
 }
 
 
-// Update LEDs based on current state
-void updateLeds() {
-  for (int i = 0; i < redLedCount; i++) {
-    digitalWrite(redLedPins[i],
-                 currentState == OCCUPIED ? HIGH : LOW);
-  }
 
+// Update LEDs based on the current state and timer
+void updateLeds() {
+  unsigned long now = millis();
+
+  // Green LED indicates that the table is free.
   digitalWrite(greenLedPin,
                currentState == FREE ? HIGH : LOW);
 
   // White LED will indicate server connectivity later.
   digitalWrite(whiteLedPin, LOW);
+
+  int litRedLedCount = 0;
+  bool blinkLastLed = false;
+  
+  //Red LEDs indicate the occupancy timer.
+  if (currentState == OCCUPIED) {
+    unsigned long elapsed = now - occupiedStartTime;
+
+    if (elapsed < occupiedDurationMs) {
+      // Four LEDs represent four quarters of the timer.
+      litRedLedCount =
+          redLedCount - (elapsed / ledIntervalMs);
+
+      // Blink the remaining LED during the final 1/20 of the timer.
+      if (elapsed >=
+          occupiedDurationMs - finalBlinkDurationMs) {
+        blinkLastLed = true;
+      }
+    } else {
+      // Timer expired: turn off all red LEDs.
+      // The state remains OCCUPIED until FREE is pressed.
+      litRedLedCount = 0;
+    }
+  }
+
+  for (int i = 0; i < redLedCount; i++) {
+    bool ledOn = (i < litRedLedCount);
+
+    // Only the remaining LED blinks during the final interval.
+    if (blinkLastLed && i == 0) {
+      ledOn = ((now / blinkIntervalMs) % 2UL) == 0;
+    }
+
+    digitalWrite(redLedPins[i], ledOn ? HIGH : LOW);
+  }
 }
 
 
