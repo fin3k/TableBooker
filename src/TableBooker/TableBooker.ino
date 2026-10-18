@@ -1,33 +1,43 @@
 
 #include <Arduino.h>
-#define BUZZER_ON false
-           
-// LED pins
-const int redLeds[] = {3, 5, 7, 9};
-const int greenLed = 11;
-const int whiteLed = 12;
+#define BUZZER_ON 0
 
-// Button pins
-const int freeButton = 16;
-const int occupiedButton = 18;
+// Pin configuration
+const int redLedPins[] = {3, 5, 7, 9};
+const int greenLedPin = 11;
+const int whiteLedPin = 12;
 
-// Buzzer pin
+const int freeButtonPin = 16;
+const int occupiedButtonPin = 18;
 const int buzzerPin = 33;
 
-// Table state
-bool isOccupied = false;
+const int redLedCount = 4;
 
-// Debounce settings
+// State machine
+enum SystemState {
+  WAITING_FOR_CONNECTION,
+  FREE,
+  OCCUPIED
+};
+
+SystemState currentState = WAITING_FOR_CONNECTION;
+
+// Button handling
 const unsigned long debounceDelay = 50;
 
-int lastFreeReading = HIGH;
-int lastOccupiedReading = HIGH;
+struct Button {
+  int pin;
+  bool lastReading;
+  bool stableState;
+  unsigned long lastChangeTime;
+};
 
-int stableFreeState = HIGH;
-int stableOccupiedState = HIGH;
+Button freeButton = {freeButtonPin, HIGH, HIGH, 0};
+Button occupiedButton = {occupiedButtonPin, HIGH, HIGH, 0};
 
-unsigned long freeDebounceTime = 0;
-unsigned long occupiedDebounceTime = 0;
+// Button events
+bool freePressed = false;
+bool occupiedPressed = false;
 
 // Buzzer timing
 const unsigned long beepDuration = 150;
@@ -37,89 +47,119 @@ int beepsRemaining = 0;
 bool buzzerOn = false;
 unsigned long buzzerTimer = 0;
 
+
+// Initialize hardware
 void setup() {
   Serial.begin(115200);
 
-  // Configure red LEDs
-  for (int i = 0; i < 4; i++) {
-    pinMode(redLeds[i], OUTPUT);
+  for (int i = 0; i < redLedCount; i++) {
+    pinMode(redLedPins[i], OUTPUT);
+    digitalWrite(redLedPins[i], LOW);
   }
 
-  // Configure green and white LEDs
-  pinMode(greenLed, OUTPUT);
-  pinMode(whiteLed, OUTPUT);
+  pinMode(greenLedPin, OUTPUT);
+  pinMode(whiteLedPin, OUTPUT);
 
-  // Configure buzzer
+  pinMode(freeButtonPin, INPUT_PULLUP);
+  pinMode(occupiedButtonPin, INPUT_PULLUP);
+
   pinMode(buzzerPin, OUTPUT);
   digitalWrite(buzzerPin, LOW);
 
-  // Configure buttons with internal pull-up resistors
-  pinMode(freeButton, INPUT_PULLUP);
-  pinMode(occupiedButton, INPUT_PULLUP);
-
-  // Initialize the table as free
   updateLeds();
 
-  Serial.println("Foosball table controller started.");
-  Serial.println("Initial state: FREE");
+  // Temporary startup behavior until Wi-Fi is implemented.
+  currentState = FREE;
+  updateLeds();
 }
 
-void loop() {
-  handleButton(freeButton, lastFreeReading,
-               stableFreeState, freeDebounceTime,
-               false);
 
-  handleButton(occupiedButton, lastOccupiedReading,
-               stableOccupiedState, occupiedDebounceTime,
-               true);
+// Read a button and report a press event
+bool handleButton(Button &button) {
+  bool reading = digitalRead(button.pin);
+  unsigned long now = millis();
 
-  if (BUZZER_ON) {
-    updateBuzzer();
-  }
-}
-
-void handleButton(
-  int pin,
-  int &lastReading,
-  int &stableState,
-  unsigned long &debounceTime,
-  bool requestedState
-) {
-  int reading = digitalRead(pin);
-
-  // Restart the debounce timer when the reading changes
-  if (reading != lastReading) {
-    debounceTime = millis();
+  if (reading != button.lastReading) {
+    button.lastChangeTime = now;
+    button.lastReading = reading;
   }
 
-  // Accept the new state after it remains stable
-  if ((millis() - debounceTime) >= debounceDelay) {
-    if (reading != stableState) {
-      stableState = reading;
+  if (now - button.lastChangeTime >= debounceDelay) {
+    if (reading != button.stableState) {
+      button.stableState = reading;
 
-      // Buttons are active LOW with INPUT_PULLUP
-      if (stableState == LOW && isOccupied != requestedState) {
-        isOccupied = requestedState;
-        updateLeds();
-
-        // One beep for OCCUPIED, two beeps for FREE
-        startBeeps(isOccupied ? 1 : 2);
-
-        Serial.println(isOccupied ? "State: OCCUPIED" : "State: FREE");
+      if (button.stableState == LOW) {
+        return true;
       }
     }
   }
 
-  lastReading = reading;
+  return false;
 }
 
+
+// Update state machine
+void updateStateMachine() {
+  switch (currentState) {
+    case WAITING_FOR_CONNECTION:
+      // Wi-Fi connection logic will be implemented here.
+      // For now, transition to FREE immediately.
+      currentState = FREE;
+      break;
+
+    case FREE:
+      if (occupiedPressed) {
+        currentState = OCCUPIED;
+        Serial.println("Table is now occupied.");
+#if BUZZER_ON
+        startBeeps(1);
+#endif
+      }
+      break;
+
+    case OCCUPIED:
+      if (freePressed) {
+        currentState = FREE;
+        Serial.println("Table is now free.");
+#if BUZZER_ON
+        startBeeps(2);
+#endif
+      }
+      break;
+  }
+}
+
+
+// Update LEDs based on current state
+void updateLeds() {
+  for (int i = 0; i < redLedCount; i++) {
+    digitalWrite(redLedPins[i],
+                 currentState == OCCUPIED ? HIGH : LOW);
+  }
+
+  digitalWrite(greenLedPin,
+               currentState == FREE ? HIGH : LOW);
+
+  // White LED will indicate server connectivity later.
+  digitalWrite(whiteLedPin, LOW);
+}
+
+
+// Start a non-blocking beep sequence
 void startBeeps(int count) {
+#if BUZZER_ON
   beepsRemaining = count;
   buzzerOn = false;
   buzzerTimer = millis() - beepPause;
+#else
+  (void)count;
+#endif
 }
 
+
+// Update buzzer without blocking the main loop
 void updateBuzzer() {
+#if BUZZER_ON
   if (beepsRemaining <= 0) {
     digitalWrite(buzzerPin, LOW);
     buzzerOn = false;
@@ -138,17 +178,22 @@ void updateBuzzer() {
     buzzerTimer = now;
     beepsRemaining--;
   }
+#else
+  digitalWrite(buzzerPin, LOW);
+#endif
 }
 
-void updateLeds() {
-  // Green LED is on only when the table is free
-  digitalWrite(greenLed, isOccupied ? LOW : HIGH);
 
-  // All red LEDs are on when the table is occupied
-  for (int i = 0; i < 4; i++) {
-    digitalWrite(redLeds[i], isOccupied ? HIGH : LOW);
-  }
+// Main loop
+void loop() {
+  freePressed = handleButton(freeButton);
+  occupiedPressed = handleButton(occupiedButton);
 
-  // Wi-Fi/server status LED is not used yet
-  digitalWrite(whiteLed, LOW);
+  updateStateMachine();
+  updateLeds();
+  updateBuzzer();
+
+  // Clear events after processing them.
+  freePressed = false;
+  occupiedPressed = false;
 }
