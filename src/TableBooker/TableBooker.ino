@@ -1,9 +1,13 @@
 
 #include <Arduino.h>
+#include <WiFi.h>
+#include "secrets.h"
 
 #define BUZZER_ON 0
 #define OCCUPIED_TIME_MINUTES 20UL
+#define WIFI_TIMEOUT_MS 10000UL
 
+//==========Global variables==========
 // Pin configuration
 const int redLedPins[] = {3, 5, 7, 9};
 const int greenLedPin = 11;
@@ -63,7 +67,11 @@ int beepsRemaining = 0;
 bool buzzerOn = false;
 unsigned long buzzerTimer = 0;
 
+//Wifi handling
+unsigned long lastWifiRetryTime = 0;
+bool wasWifiConnected = false;
 
+//==========local functions==========
 // Convert state to a readable string
 const char* stateName(SystemState state) {
   switch (state) {
@@ -109,32 +117,39 @@ void setState(SystemState newState) {
   }
 }
 
+void setupWifi() {
+  WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(true);
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
 
-// Initialize hardware
-void setup() {
-  Serial.begin(115200);
+  lastWifiRetryTime = millis();
 
-  for (int i = 0; i < redLedCount; i++) {
-    pinMode(redLedPins[i], OUTPUT);
-    digitalWrite(redLedPins[i], LOW);
-  }
-
-  pinMode(greenLedPin, OUTPUT);
-  pinMode(whiteLedPin, OUTPUT);
-
-  pinMode(freeButtonPin, INPUT_PULLUP);
-  pinMode(occupiedButtonPin, INPUT_PULLUP);
-
-  pinMode(buzzerPin, OUTPUT);
-  digitalWrite(buzzerPin, LOW);
-
-  Serial.println();
-  Serial.println("[SYSTEM] TableBooker starting");
-  Serial.println("[SYSTEM] Initial state: WAITING_FOR_CONNECTION");
-
-  updateLeds();
+  Serial.print("[WiFi] Connecting to: ");
+  Serial.println(WIFI_SSID);
 }
 
+bool updateWiFi() {
+  unsigned long now = millis();
+  bool connected = (WiFi.status() == WL_CONNECTED);
+
+  if (connected && !wasWifiConnected) {
+    Serial.println("[WiFi] Connected!");
+    Serial.print("[WiFi] IP address: ");
+    Serial.println(WiFi.localIP());
+  }
+  if (!connected && wasWifiConnected) {
+    Serial.println("[WiFi] Connection lost");
+  }
+  if (!connected &&
+      now - lastWifiRetryTime >= WIFI_TIMEOUT_MS) {
+    Serial.println("[WiFi] Retrying connection...");
+    WiFi.reconnect();
+    lastWifiRetryTime = now;
+  }
+
+  wasWifiConnected = connected;
+  return connected;
+}
 
 // Read a button and report a press event
 bool handleButton(Button &button) {
@@ -162,12 +177,12 @@ bool handleButton(Button &button) {
 
 // Update state machine
 
-void updateStateMachine() {
+void updateStateMachine(bool connection_stable) {
   switch (currentState) {
     case WAITING_FOR_CONNECTION:
-      // Wi-Fi connection logic will be implemented here.
-      // Temporary behavior: proceed to FREE.
-      setState(FREE);
+      if (connection_stable) {
+        setState(FREE);
+      }
       break;
 
     case FREE:
@@ -215,8 +230,11 @@ void updateLeds() {
   digitalWrite(greenLedPin,
                currentState == FREE ? HIGH : LOW);
 
-  // White LED will indicate server connectivity later.
-  digitalWrite(whiteLedPin, LOW);
+  // White LED will indicate Wifi Connection
+  digitalWrite(
+    whiteLedPin,
+    WiFi.status() == WL_CONNECTED ? HIGH : LOW
+);
 
   int litRedLedCount = 0;
   bool blinkLastLed = false;
@@ -231,8 +249,7 @@ void updateLeds() {
           redLedCount - (elapsed / ledIntervalMs);
 
       // Blink the remaining LED during the final 1/20 of the timer.
-      if (elapsed >=
-          occupiedDurationMs - finalBlinkDurationMs) {
+      if (elapsed >= occupiedDurationMs - finalBlinkDurationMs) {
         blinkLastLed = true;
       }
     } else {
@@ -293,13 +310,39 @@ void updateBuzzer() {
 #endif
 }
 
+//==========MAIN FUNCTIONS==========
+// Initialize hardware
+void setup() {
+  Serial.begin(115200);
 
+  for (int i = 0; i < redLedCount; i++) {
+    pinMode(redLedPins[i], OUTPUT);
+    digitalWrite(redLedPins[i], LOW);
+  }
+
+  pinMode(greenLedPin, OUTPUT);
+  pinMode(whiteLedPin, OUTPUT);
+
+  pinMode(freeButtonPin, INPUT_PULLUP);
+  pinMode(occupiedButtonPin, INPUT_PULLUP);
+
+  pinMode(buzzerPin, OUTPUT);
+  digitalWrite(buzzerPin, LOW);
+
+  Serial.println();
+  Serial.println("[SYSTEM] TableBooker starting");
+  Serial.println("[SYSTEM] Initial state: WAITING_FOR_CONNECTION");
+  setupWifi();
+  updateLeds();
+}
 // Main loop
 void loop() {
+  bool connection_stable = false;
   freePressed = handleButton(freeButton);
   occupiedPressed = handleButton(occupiedButton);
 
-  updateStateMachine();
+  connection_stable = updateWiFi();
+  updateStateMachine(connection_stable);
   updateLeds();
   updateBuzzer();
 
