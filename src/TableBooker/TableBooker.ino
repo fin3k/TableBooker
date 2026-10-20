@@ -12,23 +12,15 @@
 const int redLedPins[] = {3, 5, 7, 9};
 const int greenLedPin = 11;
 const int whiteLedPin = 12;
-
 const int freeButtonPin = 16;
 const int occupiedButtonPin = 18;
 const int buzzerPin = 33;
-
 const int redLedCount = 4;
 
 // Occupancy timer configuration
-const unsigned long occupiedDurationMs =
-    OCCUPIED_TIME_MINUTES * 60UL * 1000UL;
-
-const unsigned long ledIntervalMs =
-    occupiedDurationMs / 4UL;
-
-const unsigned long finalBlinkDurationMs =
-    occupiedDurationMs / 20UL;
-
+const unsigned long occupiedDurationMs = OCCUPIED_TIME_MINUTES * 60UL * 1000UL;
+const unsigned long ledIntervalMs = occupiedDurationMs / 4UL;
+const unsigned long finalBlinkDurationMs = occupiedDurationMs / 20UL;
 const unsigned long blinkIntervalMs = 500UL;
 
 unsigned long occupiedStartTime = 0;
@@ -39,19 +31,16 @@ enum SystemState {
   FREE,
   OCCUPIED
 };
-
 SystemState currentState = WAITING_FOR_CONNECTION;
 
 // Button handling
 const unsigned long debounceDelay = 50UL;
-
 struct Button {
   int pin;
   bool lastReading;
   bool stableState;
   unsigned long lastChangeTime;
 };
-
 Button freeButton = {freeButtonPin, HIGH, HIGH, 0};
 Button occupiedButton = {occupiedButtonPin, HIGH, HIGH, 0};
 
@@ -66,10 +55,6 @@ const unsigned long beepPause = 50UL;
 int beepsRemaining = 0;
 bool buzzerOn = false;
 unsigned long buzzerTimer = 0;
-
-//Wifi handling
-unsigned long lastWifiRetryTime = 0;
-bool wasWifiConnected = false;
 
 //==========local functions==========
 // Convert state to a readable string
@@ -121,9 +106,6 @@ void setupWifi() {
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-
-  lastWifiRetryTime = millis();
-
   Serial.print("[WiFi] Connecting to: ");
   Serial.println(WIFI_SSID);
 }
@@ -131,6 +113,8 @@ void setupWifi() {
 bool updateWiFi() {
   unsigned long now = millis();
   bool connected = (WiFi.status() == WL_CONNECTED);
+  static unsigned long lastWifiRetryTime = millis();
+  static bool wasWifiConnected = false;
 
   if (connected && !wasWifiConnected) {
     Serial.println("[WiFi] Connected!");
@@ -140,8 +124,7 @@ bool updateWiFi() {
   if (!connected && wasWifiConnected) {
     Serial.println("[WiFi] Connection lost");
   }
-  if (!connected &&
-      now - lastWifiRetryTime >= WIFI_TIMEOUT_MS) {
+  if (!connected && (now - lastWifiRetryTime >= WIFI_TIMEOUT_MS)) {
     Serial.println("[WiFi] Retrying connection...");
     WiFi.reconnect();
     lastWifiRetryTime = now;
@@ -160,17 +143,14 @@ bool handleButton(Button &button) {
     button.lastChangeTime = now;
     button.lastReading = reading;
   }
-
   if (now - button.lastChangeTime >= debounceDelay) {
     if (reading != button.stableState) {
       button.stableState = reading;
-
       if (button.stableState == LOW) {
         return true;
       }
     }
   }
-
   return false;
 }
 
@@ -188,91 +168,75 @@ void updateStateMachine(bool connection_stable) {
     case FREE:
       if (occupiedPressed) {
         setState(OCCUPIED);
-
-#if BUZZER_ON
         startBeeps(1);
-#endif
       }
       break;
 
     case OCCUPIED: {
       unsigned long elapsed = millis() - occupiedStartTime;
       bool timerExpired = elapsed >= occupiedDurationMs;
-
       if (freePressed) {
         Serial.println("[EVENT] FREE button pressed");
-        setState(FREE);
-
-#if BUZZER_ON
+        setState(FREE); 
         startBeeps(2);
-#endif
       } else if (timerExpired) {
         Serial.println("[TIMER] Time expired");
         setState(FREE);
-
-#if BUZZER_ON
         startBeeps(2);
-#endif
       }
-
       break;
     }
   }
 }
 
-
+bool blinkLED(unsigned long interval) {
+  return ((millis() / interval) % 2UL) == 0;
+}
 
 // Update LEDs based on the current state and timer
 void updateLeds() {
   unsigned long now = millis();
 
-  // Green LED indicates that the table is free.
+  /*-------------Green LED-------------*/
   digitalWrite(greenLedPin,
                currentState == FREE ? HIGH : LOW);
 
-  // White LED will indicate Wifi Connection
-  digitalWrite(
-    whiteLedPin,
-    WiFi.status() == WL_CONNECTED ? HIGH : LOW
-);
+  //------------White LED-------------*/ 
+  if (WiFi.status() == WL_CONNECTED) {
+    digitalWrite(whiteLedPin, HIGH);
+  } else {
+    digitalWrite(whiteLedPin, blinkLED(blinkIntervalMs) ? HIGH : LOW);
+  }
 
+  //------------Red LEDs-------------*/
   int litRedLedCount = 0;
   bool blinkLastLed = false;
   
-  //Red LEDs indicate the occupancy timer.
   if (currentState == OCCUPIED) {
     unsigned long elapsed = now - occupiedStartTime;
-
     if (elapsed < occupiedDurationMs) {
       // Four LEDs represent four quarters of the timer.
-      litRedLedCount =
-          redLedCount - (elapsed / ledIntervalMs);
-
+      litRedLedCount = redLedCount - (elapsed / ledIntervalMs);
       // Blink the remaining LED during the final 1/20 of the timer.
       if (elapsed >= occupiedDurationMs - finalBlinkDurationMs) {
         blinkLastLed = true;
       }
     } else {
       // Timer expired: turn off all red LEDs.
-      // The state remains OCCUPIED until FREE is pressed.
       litRedLedCount = 0;
     }
   }
-
   for (int i = 0; i < redLedCount; i++) {
     bool ledOn = (i < litRedLedCount);
-
     // Only the remaining LED blinks during the final interval.
     if (blinkLastLed && i == 0) {
-      ledOn = ((now / blinkIntervalMs) % 2UL) == 0;
+      ledOn = blinkLED(blinkIntervalMs);
     }
-
     digitalWrite(redLedPins[i], ledOn ? HIGH : LOW);
   }
 }
 
-
-// Start a non-blocking beep sequence
+// Start beep sequence
 void startBeeps(int count) {
 #if BUZZER_ON
   beepsRemaining = count;
@@ -283,8 +247,7 @@ void startBeeps(int count) {
 #endif
 }
 
-
-// Update buzzer without blocking the main loop
+// Update buzzer 
 void updateBuzzer() {
 #if BUZZER_ON
   if (beepsRemaining <= 0) {
@@ -319,13 +282,10 @@ void setup() {
     pinMode(redLedPins[i], OUTPUT);
     digitalWrite(redLedPins[i], LOW);
   }
-
   pinMode(greenLedPin, OUTPUT);
   pinMode(whiteLedPin, OUTPUT);
-
   pinMode(freeButtonPin, INPUT_PULLUP);
   pinMode(occupiedButtonPin, INPUT_PULLUP);
-
   pinMode(buzzerPin, OUTPUT);
   digitalWrite(buzzerPin, LOW);
 
@@ -335,12 +295,12 @@ void setup() {
   setupWifi();
   updateLeds();
 }
+
 // Main loop
 void loop() {
   bool connection_stable = false;
   freePressed = handleButton(freeButton);
   occupiedPressed = handleButton(occupiedButton);
-
   connection_stable = updateWiFi();
   updateStateMachine(connection_stable);
   updateLeds();
