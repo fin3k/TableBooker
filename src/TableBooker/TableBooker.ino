@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include <WiFi.h>
 #include "secrets.h"
+#include "SupabaseApi.h"
 
 #define BUZZER_ON 0
 #define OCCUPIED_TIME_MINUTES 20UL
@@ -161,12 +162,14 @@ void updateStateMachine(bool connection_stable) {
   switch (currentState) {
     case WAITING_FOR_CONNECTION:
       if (connection_stable) {
+        sendTableStatus("free");
         setState(FREE);
       }
       break;
 
     case FREE:
       if (occupiedPressed) {
+        //sendTableStatus("occupied");
         setState(OCCUPIED);
         startBeeps(1);
       }
@@ -177,10 +180,12 @@ void updateStateMachine(bool connection_stable) {
       bool timerExpired = elapsed >= occupiedDurationMs;
       if (freePressed) {
         Serial.println("[EVENT] FREE button pressed");
+        //sendTableStatus("free");
         setState(FREE); 
         startBeeps(2);
       } else if (timerExpired) {
         Serial.println("[TIMER] Time expired");
+        //sendTableStatus("free");
         setState(FREE);
         startBeeps(2);
       }
