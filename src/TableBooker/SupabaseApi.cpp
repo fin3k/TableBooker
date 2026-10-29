@@ -6,6 +6,7 @@
 
 #include "SupabaseApi.h"
 #include "secrets.h"
+#include "RootCa.h"
 
 bool sendTableStatus(const char* status) {
   if (WiFi.status() != WL_CONNECTED) {
@@ -15,9 +16,8 @@ bool sendTableStatus(const char* status) {
 
   WiFiClientSecure client;
 
-  // Temporary for the first connectivity test only.
-  // This disables server certificate verification.
-  client.setInsecure();
+  // Set the root CA certificate for the HTTPS connection
+  client.setCACert(GTS_ROOT_R4);
 
   HTTPClient http;
   http.setConnectTimeout(5000);

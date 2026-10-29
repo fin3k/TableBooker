@@ -3,6 +3,7 @@
 #include <WiFi.h>
 #include "secrets.h"
 #include "SupabaseApi.h"
+#include <time.h>
 
 #define BUZZER_ON 0
 #define OCCUPIED_TIME_MINUTES 20UL
@@ -155,6 +156,15 @@ bool handleButton(Button &button) {
   return false;
 }
 
+//checking the time synronization
+bool isTimeSynchronized() {
+
+  time_t now;
+  time(&now);
+  // Unix timestamp must be later than 2024-01-01.
+  return now > 1704067200;
+}
+
 
 // Update state machine
 
@@ -162,8 +172,19 @@ void updateStateMachine(bool connection_stable) {
   switch (currentState) {
     case WAITING_FOR_CONNECTION:
       if (connection_stable) {
-        sendTableStatus("free");
-        setState(FREE);
+        // set time to Poland
+        static bool configTimeStarted = false;
+        if (!configTimeStarted){
+          configTzTime("CET-1CEST,M3.5.0/2,M10.5.0/3",
+            "pool.ntp.org","time.google.com");
+          configTimeStarted = true;
+        }
+
+        if (isTimeSynchronized()) {
+          Serial.println("[TIME] Time synchronized successfully");
+          setState(FREE);
+          sendTableStatus("free");
+        }
       }
       break;
 
@@ -171,6 +192,7 @@ void updateStateMachine(bool connection_stable) {
       if (occupiedPressed) {
         //sendTableStatus("occupied");
         setState(OCCUPIED);
+        sendTableStatus("occupied");
         startBeeps(1);
       }
       break;
@@ -181,12 +203,14 @@ void updateStateMachine(bool connection_stable) {
       if (freePressed) {
         Serial.println("[EVENT] FREE button pressed");
         //sendTableStatus("free");
-        setState(FREE); 
+        setState(FREE);
+        sendTableStatus("free");
         startBeeps(2);
       } else if (timerExpired) {
         Serial.println("[TIMER] Time expired");
         //sendTableStatus("free");
         setState(FREE);
+        sendTableStatus("free");
         startBeeps(2);
       }
       break;
