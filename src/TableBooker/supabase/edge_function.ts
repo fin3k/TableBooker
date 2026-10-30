@@ -1,6 +1,8 @@
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 
+const MAX_OCCUPIED_SECONDS = 1200;
+
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
@@ -34,16 +36,42 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ error: "Unauthorized" }, 401);
   }
 
-  let body: { status?: string };
+  let parsed: unknown;
 
   try {
-    body = await req.json();
+    parsed = await req.json();
   } catch {
     return jsonResponse({ error: "Invalid JSON" }, 400);
   }
 
+  if (
+    typeof parsed !== "object" ||
+    parsed === null ||
+    Array.isArray(parsed)
+  ) {
+    return jsonResponse({ error: "Invalid request body" }, 400);
+  }
+
+  const body = parsed as {
+    status?: unknown;
+    remaining_seconds?: unknown;
+  };
+
   if (body.status !== "free" && body.status !== "occupied") {
     return jsonResponse({ error: "Invalid status" }, 400);
+  }
+
+  if (body.status === "occupied") {
+    if (
+      !Number.isInteger(body.remaining_seconds) ||
+      (body.remaining_seconds as number) < 1 ||
+      (body.remaining_seconds as number) > MAX_OCCUPIED_SECONDS
+    ) {
+      return jsonResponse(
+        { error: "Invalid remaining_seconds" },
+        400
+      );
+    }
   }
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
@@ -70,11 +98,11 @@ Deno.serve(async (req: Request) => {
     },
   });
 
-  const now = new Date().toISOString();
+  const now = new Date();
 
   const { data: current, error: readError } = await supabase
     .from("foosball_table_status")
-    .select("status, occupied_since")
+    .select("status")
     .eq("table_id", "foosball")
     .maybeSingle();
 
@@ -89,20 +117,23 @@ Deno.serve(async (req: Request) => {
 
   const statusChanged = current.status !== body.status;
 
-  const occupiedSince =
-    body.status === "free"
-      ? null
-      : statusChanged
-        ? now
-        : current.occupied_since;
+  const occupiedTill =
+    body.status === "occupied"
+      ? new Date(
+          now.getTime() +
+          (body.remaining_seconds as number) * 1000
+        ).toISOString()
+      : null;
+
+  const nowIso = now.toISOString();
 
   const { error: updateError } = await supabase
     .from("foosball_table_status")
     .update({
       status: body.status,
-      occupied_since: occupiedSince,
-      last_seen: now,
-      updated_at: now,
+      occupied_till: occupiedTill,
+      last_seen: nowIso,
+      updated_at: nowIso,
     })
     .eq("table_id", "foosball");
 
@@ -116,6 +147,7 @@ Deno.serve(async (req: Request) => {
     table_id: "foosball",
     status: body.status,
     status_changed: statusChanged,
-    last_seen: now,
+    occupied_till: occupiedTill,
+    last_seen: nowIso,
   });
 });

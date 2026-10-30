@@ -3,14 +3,24 @@
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
-
 #include "SupabaseApi.h"
 #include "secrets.h"
 #include "RootCa.h"
 
-bool sendTableStatus(const char* status) {
+bool sendTableStatus(const char* status, unsigned int remainingSeconds) {
   if (WiFi.status() != WL_CONNECTED) {
     Serial.println("[API] No Wi-Fi connection");
+    return false;
+  }
+
+  if (strcmp(status, "free") != 0 && strcmp(status, "occupied") != 0) {
+    Serial.println("[API] Invalid table status");
+    return false;
+  }
+
+  if (strcmp(status, "occupied") == 0 &&
+      (remainingSeconds < 1 || remainingSeconds > OCCUPIED_TIME_MINUTES * 60)) {
+    Serial.println("[API] Invalid remaining time");
     return false;
   }
 
@@ -35,10 +45,14 @@ bool sendTableStatus(const char* status) {
 
   String payload = "{\"status\":\"";
   payload += status;
-  payload += "\"}";
+  payload += "\"";
 
-  Serial.print("[API] Device token length: ");
-  Serial.println(strlen(DEVICE_API_TOKEN));
+  if (strcmp(status, "occupied") == 0) {
+    payload += ",\"remaining_seconds\":";
+    payload += String(remainingSeconds);
+  }
+
+  payload += "}";
 
   Serial.print("[API] JSON payload: ");
   Serial.println(payload);

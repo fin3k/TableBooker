@@ -6,7 +6,6 @@
 #include <time.h>
 
 #define BUZZER_ON 0
-#define OCCUPIED_TIME_MINUTES 20UL
 #define WIFI_TIMEOUT_MS 10000UL
 
 //==========Global variables==========
@@ -98,10 +97,6 @@ void setState(SystemState newState) {
     Serial.print(OCCUPIED_TIME_MINUTES);
     Serial.println(" minutes");
   }
-
-  if (currentState == FREE) {
-    Serial.println("[TIMER] Occupied timer stopped/reset");
-  }
 }
 
 void setupWifi() {
@@ -158,30 +153,32 @@ bool handleButton(Button &button) {
 
 //checking the time synronization
 bool isTimeSynchronized() {
-
+  // set time to Poland
+  static bool configTimeStarted = false;
+  if (!configTimeStarted){
+    configTzTime("CET-1CEST,M3.5.0/2,M10.5.0/3",
+      "pool.ntp.org","time.google.com");
+    configTimeStarted = true;
+  }
   time_t now;
   time(&now);
   // Unix timestamp must be later than 2024-01-01.
-  return now > 1704067200;
+  if (now <= 1704067200) {
+    return false;
+  }
+  else {
+    Serial.println("[TIME] Time synchronized successfully");
+    return true;
+  }
 }
 
 
 // Update state machine
-
 void updateStateMachine(bool connection_stable) {
   switch (currentState) {
     case WAITING_FOR_CONNECTION:
       if (connection_stable) {
-        // set time to Poland
-        static bool configTimeStarted = false;
-        if (!configTimeStarted){
-          configTzTime("CET-1CEST,M3.5.0/2,M10.5.0/3",
-            "pool.ntp.org","time.google.com");
-          configTimeStarted = true;
-        }
-
         if (isTimeSynchronized()) {
-          Serial.println("[TIME] Time synchronized successfully");
           setState(FREE);
           sendTableStatus("free");
         }
@@ -192,7 +189,7 @@ void updateStateMachine(bool connection_stable) {
       if (occupiedPressed) {
         //sendTableStatus("occupied");
         setState(OCCUPIED);
-        sendTableStatus("occupied");
+        sendTableStatus("occupied", OCCUPIED_TIME_MINUTES * 60);
         startBeeps(1);
       }
       break;
