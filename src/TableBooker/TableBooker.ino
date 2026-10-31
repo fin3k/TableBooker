@@ -7,6 +7,23 @@
 
 #define BUZZER_ON 0
 #define WIFI_TIMEOUT_MS 10000UL
+#define HEARTBEAT_INTERVAL_MS 60000UL
+#define SERVER_SYNC_RETRY_MS 10000UL
+
+//==========Structures==========
+struct Button {
+  int pin;
+  bool lastReading;
+  bool stableState;
+  unsigned long lastChangeTime;
+};
+
+enum SystemState {
+  WAITING_FOR_CONNECTION,
+  FREE,
+  OCCUPIED
+};
+
 
 //==========Global variables==========
 // Pin configuration
@@ -27,21 +44,10 @@ const unsigned long blinkIntervalMs = 500UL;
 unsigned long occupiedStartTime = 0;
 
 // State machine
-enum SystemState {
-  WAITING_FOR_CONNECTION,
-  FREE,
-  OCCUPIED
-};
 SystemState currentState = WAITING_FOR_CONNECTION;
 
 // Button handling
 const unsigned long debounceDelay = 50UL;
-struct Button {
-  int pin;
-  bool lastReading;
-  bool stableState;
-  unsigned long lastChangeTime;
-};
 Button freeButton = {freeButtonPin, HIGH, HIGH, 0};
 Button occupiedButton = {occupiedButtonPin, HIGH, HIGH, 0};
 
@@ -52,10 +58,16 @@ bool occupiedPressed = false;
 // Buzzer timing
 const unsigned long beepDuration = 150UL;
 const unsigned long beepPause = 50UL;
-
 int beepsRemaining = 0;
 bool buzzerOn = false;
 unsigned long buzzerTimer = 0;
+
+//Server sync timing
+bool serverSyncPending = false;
+unsigned long lastServerSyncAttempt = 0;
+unsigned long lastHeartbeatTime = 0;
+bool serverSyncAttempted = false;
+bool serverSyncSuccessful = false;
 
 //==========local functions==========
 // Convert state to a readable string
@@ -89,6 +101,10 @@ void setState(SystemState newState) {
   Serial.print(stateName(previousState));
   Serial.print(" -> ");
   Serial.println(stateName(currentState));
+
+  // Schedule server synchronization
+  serverSyncPending = true;
+  serverSyncAttempted = false;
 
   if (currentState == OCCUPIED) {
     occupiedStartTime = millis();
@@ -172,16 +188,21 @@ bool isTimeSynchronized() {
   }
 }
 
+//calulate the elapsed time since the table was marked as occupied
+unsigned long getOccupiedElapsed() {
+  if (currentState != OCCUPIED) {
+    return 0;
+  }
+  return millis() - occupiedStartTime;
+}
+
 
 // Update state machine
 void updateStateMachine(bool connection_stable) {
   switch (currentState) {
     case WAITING_FOR_CONNECTION:
-      if (connection_stable) {
-        if (isTimeSynchronized()) {
-          setState(FREE);
-          sendTableStatus("free");
-        }
+      if (connection_stable && isTimeSynchronized()) {
+        setState(FREE);
       }
       break;
 
@@ -189,25 +210,19 @@ void updateStateMachine(bool connection_stable) {
       if (occupiedPressed) {
         //sendTableStatus("occupied");
         setState(OCCUPIED);
-        sendTableStatus("occupied", OCCUPIED_TIME_MINUTES * 60);
         startBeeps(1);
       }
       break;
 
     case OCCUPIED: {
-      unsigned long elapsed = millis() - occupiedStartTime;
-      bool timerExpired = elapsed >= occupiedDurationMs;
+      bool timerExpired = getOccupiedElapsed() >= occupiedDurationMs;
       if (freePressed) {
         Serial.println("[EVENT] FREE button pressed");
-        //sendTableStatus("free");
         setState(FREE);
-        sendTableStatus("free");
         startBeeps(2);
       } else if (timerExpired) {
         Serial.println("[TIMER] Time expired");
-        //sendTableStatus("free");
         setState(FREE);
-        sendTableStatus("free");
         startBeeps(2);
       }
       break;
@@ -239,7 +254,7 @@ void updateLeds() {
   bool blinkLastLed = false;
   
   if (currentState == OCCUPIED) {
-    unsigned long elapsed = now - occupiedStartTime;
+    unsigned long elapsed = getOccupiedElapsed();
     if (elapsed < occupiedDurationMs) {
       // Four LEDs represent four quarters of the timer.
       litRedLedCount = redLedCount - (elapsed / ledIntervalMs);
@@ -299,6 +314,69 @@ void updateBuzzer() {
 #endif
 }
 
+// Synchronize the current table status with Supabase
+void updateServerSync() {
+  if (WiFi.status() != WL_CONNECTED) {
+    return;
+  }
+
+  unsigned long now = millis();
+  bool heartbeatDue = !serverSyncSuccessful ||
+      now - lastHeartbeatTime >= HEARTBEAT_INTERVAL_MS;
+
+  if (!serverSyncPending && !heartbeatDue) {
+    return;
+  }
+  // Wait before retrying a failed request
+  if (serverSyncAttempted && now - lastServerSyncAttempt < SERVER_SYNC_RETRY_MS) {
+    return;
+  }
+
+  const char* status;
+  unsigned long remainingSeconds = 0;
+
+  if (currentState == OCCUPIED) {
+    unsigned long elapsed = getOccupiedElapsed();
+    // Do not send an occupied status after timer expiration
+    if (elapsed >= occupiedDurationMs) {
+      return;
+    }
+    unsigned long remainingMs = occupiedDurationMs - elapsed;
+    //rounding up remianing seconds to the nearest second:
+    remainingSeconds = (remainingMs + 999UL) / 1000UL;
+    status = "occupied";
+  }
+  else if (currentState == FREE) {
+    status = "free";
+  }
+  else {
+    return;
+  }
+  Serial.print("[API] Sending status: ");
+  Serial.println(status);
+  lastServerSyncAttempt = now;
+  serverSyncAttempted = true;
+  bool success;
+
+  if (currentState == OCCUPIED) {
+    success = sendTableStatus(status, remainingSeconds);
+  }
+  else {
+    success = sendTableStatus(status);
+  }
+
+  if (success) {
+    serverSyncPending = false;
+    serverSyncSuccessful = true;
+    lastHeartbeatTime = millis();
+    Serial.println("[API] Synchronization successful");
+  }
+  else {
+    serverSyncPending = true;
+    Serial.println("[API] Synchronization failed. Retry scheduled.");
+  }
+}
+
 //==========MAIN FUNCTIONS==========
 // Initialize hardware
 void setup() {
@@ -331,6 +409,7 @@ void loop() {
   updateStateMachine(connection_stable);
   updateLeds();
   updateBuzzer();
+  updateServerSync();
 
   // Clear events after processing them.
   freePressed = false;

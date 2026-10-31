@@ -133,7 +133,7 @@ Deno.serve(async (req: Request) => {
       status: body.status,
       occupied_till: occupiedTill,
       last_seen: nowIso,
-      updated_at: nowIso,
+      ...(statusChanged ? { updated_at: nowIso } : {}),
     })
     .eq("table_id", "foosball");
 
