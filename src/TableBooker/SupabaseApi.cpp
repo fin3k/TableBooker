@@ -13,7 +13,7 @@ bool sendTableStatus(const char* status, unsigned int remainingSeconds) {
     return false;
   }
 
-  if (strcmp(status, "free") != 0 && strcmp(status, "occupied") != 0) {
+  if (strcmp(status, "free") != 0 && strcmp(status, "occupied") != 0 && strcmp(status, "lunch_break") != 0) {
     Serial.println("[API] Invalid table status");
     return false;
   }

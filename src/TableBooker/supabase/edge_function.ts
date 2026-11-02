@@ -57,7 +57,7 @@ Deno.serve(async (req: Request) => {
     remaining_seconds?: unknown;
   };
 
-  if (body.status !== "free" && body.status !== "occupied") {
+  if ( body.status !== "free" && body.status !== "occupied" && body.status !== "lunch_break") {
     return jsonResponse({ error: "Invalid status" }, 400);
   }
 

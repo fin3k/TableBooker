@@ -21,7 +21,8 @@ struct Button {
 enum SystemState {
   WAITING_FOR_CONNECTION,
   FREE,
-  OCCUPIED
+  OCCUPIED,
+  LUNCH_BREAK
 };
 
 
@@ -75,13 +76,12 @@ const char* stateName(SystemState state) {
   switch (state) {
     case WAITING_FOR_CONNECTION:
       return "WAITING_FOR_CONNECTION";
-
     case FREE:
       return "FREE";
-
     case OCCUPIED:
       return "OCCUPIED";
-
+    case LUNCH_BREAK:
+      return "LUNCH_BREAK";
     default:
       return "UNKNOWN";
   }
@@ -188,6 +188,21 @@ bool isTimeSynchronized() {
   }
 }
 
+bool isTimeForLunchBreak() {
+  struct tm timeInfo;
+  time_t now;
+  time(&now);
+  if (now < 1704067200) {
+    return false; // Time is not synchronized
+  }
+  localtime_r(&now, &timeInfo);
+  // Check if the current time is between 12:00 and 13:00 (lunch break time)
+  if (timeInfo.tm_hour == 12) {
+    return true;
+  }
+  return false;
+}
+
 //calulate the elapsed time since the table was marked as occupied
 unsigned long getOccupiedElapsed() {
   if (currentState != OCCUPIED) {
@@ -202,13 +217,18 @@ void updateStateMachine(bool connection_stable) {
   switch (currentState) {
     case WAITING_FOR_CONNECTION:
       if (connection_stable && isTimeSynchronized()) {
-        setState(FREE);
+        if (isTimeForLunchBreak()) {
+          setState(LUNCH_BREAK);
+        } else {
+          setState(FREE);
+        }
       }
       break;
 
     case FREE:
-      if (occupiedPressed) {
-        //sendTableStatus("occupied");
+      if (isTimeForLunchBreak()) {
+        setState(LUNCH_BREAK);
+      } else if (occupiedPressed) {
         setState(OCCUPIED);
         startBeeps(1);
       }
@@ -216,17 +236,22 @@ void updateStateMachine(bool connection_stable) {
 
     case OCCUPIED: {
       bool timerExpired = getOccupiedElapsed() >= occupiedDurationMs;
-      if (freePressed) {
-        Serial.println("[EVENT] FREE button pressed");
+      if (isTimeForLunchBreak()) {
+        setState(LUNCH_BREAK);
+      } else if (freePressed) {
         setState(FREE);
         startBeeps(2);
       } else if (timerExpired) {
-        Serial.println("[TIMER] Time expired");
         setState(FREE);
         startBeeps(2);
       }
       break;
     }
+    case LUNCH_BREAK:
+      if (!isTimeForLunchBreak()) {
+        setState(FREE);
+      }
+      break;
   }
 }
 
@@ -253,7 +278,11 @@ void updateLeds() {
   int litRedLedCount = 0;
   bool blinkLastLed = false;
   
-  if (currentState == OCCUPIED) {
+  //during lunch break, all red LEDs are ON
+  if (currentState == LUNCH_BREAK) {
+    litRedLedCount = redLedCount;
+  //In OCCUPIED state, the red LEDs represent the remaining time
+  } else if (currentState == OCCUPIED) {
     unsigned long elapsed = getOccupiedElapsed();
     if (elapsed < occupiedDurationMs) {
       // Four LEDs represent four quarters of the timer.
@@ -348,6 +377,9 @@ void updateServerSync() {
   }
   else if (currentState == FREE) {
     status = "free";
+  }
+  else if (currentState == LUNCH_BREAK) {
+    status = "lunch_break";
   }
   else {
     return;
