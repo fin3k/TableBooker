@@ -57,11 +57,13 @@ bool freePressed = false;
 bool occupiedPressed = false;
 
 // Buzzer timing
-const unsigned long beepDuration = 150UL;
+const unsigned long shortBeepDuration = 150UL;
+const unsigned long longBeepDuration = 500UL;
 const unsigned long beepPause = 50UL;
 int beepsRemaining = 0;
 bool buzzerOn = false;
 unsigned long buzzerTimer = 0;
+unsigned long currentBeepDuration = shortBeepDuration;
 
 //Server sync timing
 bool serverSyncPending = false;
@@ -230,7 +232,7 @@ void updateStateMachine(bool connection_stable) {
         setState(LUNCH_BREAK);
       } else if (occupiedPressed) {
         setState(OCCUPIED);
-        startBeeps(1);
+        startBeeps(1, shortBeepDuration);
       }
       break;
 
@@ -238,16 +240,19 @@ void updateStateMachine(bool connection_stable) {
       bool timerExpired = getOccupiedElapsed() >= occupiedDurationMs;
       if (isTimeForLunchBreak()) {
         setState(LUNCH_BREAK);
-      } else if (freePressed) {
-        setState(FREE);
-        startBeeps(2);
       } else if (timerExpired) {
         setState(FREE);
-        startBeeps(2);
+        startBeeps(1, longBeepDuration);
+      } else if (freePressed) {
+        setState(FREE);
+        startBeeps(1, shortBeepDuration);
       }
       break;
     }
     case LUNCH_BREAK:
+      if (freePressed || occupiedPressed) {
+        startBeeps(2, shortBeepDuration);
+      }
       if (!isTimeForLunchBreak()) {
         setState(FREE);
       }
@@ -307,13 +312,15 @@ void updateLeds() {
 }
 
 // Start beep sequence
-void startBeeps(int count) {
+void startBeeps(int count, unsigned long duration) {
 #if BUZZER_ON
   beepsRemaining = count;
+  currentBeepDuration = duration;
   buzzerOn = false;
   buzzerTimer = millis() - beepPause;
 #else
   (void)count;
+  (void)duration;
 #endif
 }
 
@@ -325,14 +332,12 @@ void updateBuzzer() {
     buzzerOn = false;
     return;
   }
-
   unsigned long now = millis();
-
   if (!buzzerOn && now - buzzerTimer >= beepPause) {
     digitalWrite(buzzerPin, HIGH);
     buzzerOn = true;
     buzzerTimer = now;
-  } else if (buzzerOn && now - buzzerTimer >= beepDuration) {
+  } else if (buzzerOn && now - buzzerTimer >= currentBeepDuration) {
     digitalWrite(buzzerPin, LOW);
     buzzerOn = false;
     buzzerTimer = now;
