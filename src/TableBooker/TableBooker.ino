@@ -5,7 +5,7 @@
 #include "SupabaseApi.h"
 #include <time.h>
 
-#define BUZZER_ON 0
+#define BUZZER_ON 1
 #define WIFI_TIMEOUT_MS 10000UL
 #define HEARTBEAT_INTERVAL_MS 60000UL
 #define SERVER_SYNC_RETRY_MS 10000UL
@@ -28,12 +28,12 @@ enum SystemState {
 
 //==========Global variables==========
 // Pin configuration
-const int redLedPins[] = {3, 5, 7, 9};
-const int greenLedPin = 11;
-const int whiteLedPin = 12;
-const int freeButtonPin = 16;
-const int occupiedButtonPin = 18;
-const int buzzerPin = 33;
+const int redLedPins[] = {35, 37, 3, 5};
+const int greenLedPin = 7;
+const int whiteLedPin = 33;
+const int freeButtonPin = 18;
+const int occupiedButtonPin = 16;
+const int buzzerPin = 38;
 const int redLedCount = 4;
 
 // Occupancy timer configuration
