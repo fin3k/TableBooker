@@ -1,11 +1,14 @@
 
 #include <Arduino.h>
 #include <WiFi.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/queue.h>
+#include <freertos/task.h>
 #include "secrets.h"
 #include "SupabaseApi.h"
 #include <time.h>
 
-#define BUZZER_ON 1
+#define BUZZER_ON 0
 #define WIFI_TIMEOUT_MS 10000UL
 #define HEARTBEAT_INTERVAL_MS 60000UL
 #define SERVER_SYNC_RETRY_MS 10000UL
@@ -23,6 +26,17 @@ enum SystemState {
   FREE,
   OCCUPIED,
   LUNCH_BREAK
+};
+
+struct SyncRequest {
+  SystemState state;
+  unsigned int remainingSeconds;
+  uint32_t generation;
+};
+
+struct SyncResult {
+  uint32_t generation;
+  bool success;
 };
 
 
@@ -71,6 +85,9 @@ unsigned long lastServerSyncAttempt = 0;
 unsigned long lastHeartbeatTime = 0;
 bool serverSyncAttempted = false;
 bool serverSyncSuccessful = false;
+uint32_t serverSyncGeneration = 0;
+QueueHandle_t syncRequestQueue = nullptr;
+QueueHandle_t syncResultQueue = nullptr;
 
 //==========local functions==========
 // Convert state to a readable string
@@ -107,6 +124,7 @@ void setState(SystemState newState) {
   // Schedule server synchronization
   serverSyncPending = true;
   serverSyncAttempted = false;
+  serverSyncGeneration++;
 
   if (currentState == OCCUPIED) {
     occupiedStartTime = millis();
@@ -348,8 +366,54 @@ void updateBuzzer() {
 #endif
 }
 
-// Synchronize the current table status with Supabase
+void serverSyncTask(void *parameter) {
+  (void)parameter;
+  SyncRequest request;
+
+  for (;;) {
+    xQueueReceive(syncRequestQueue, &request, portMAX_DELAY);
+
+    bool success = false;
+    switch (request.state) {
+      case OCCUPIED:
+        success = sendTableStatus("occupied", request.remainingSeconds);
+        break;
+      case FREE:
+        success = sendTableStatus("free");
+        break;
+      case LUNCH_BREAK:
+        success = sendTableStatus("lunch_break");
+        break;
+      default:
+        Serial.println("[API] Ignoring invalid synchronization state");
+        break;
+    }
+
+    SyncResult result = {request.generation, success};
+    xQueueSend(syncResultQueue, &result, portMAX_DELAY);
+  }
+}
+
+// Schedule synchronization and apply results without blocking the main loop.
 void updateServerSync() {
+  SyncResult result;
+  while (xQueueReceive(syncResultQueue, &result, 0) == pdTRUE) {
+    if (result.generation != serverSyncGeneration) {
+      continue;
+    }
+
+    if (result.success) {
+      serverSyncPending = false;
+      serverSyncSuccessful = true;
+      lastHeartbeatTime = millis();
+      Serial.println("[API] Synchronization successful");
+    }
+    else {
+      serverSyncPending = true;
+      Serial.println("[API] Synchronization failed. Retry scheduled.");
+    }
+  }
+
   if (WiFi.status() != WL_CONNECTED) {
     return;
   }
@@ -366,10 +430,8 @@ void updateServerSync() {
     return;
   }
 
-  const char* status;
-  unsigned long remainingSeconds = 0;
-
-  if (currentState == OCCUPIED) {
+  SyncRequest request = {currentState, 0, serverSyncGeneration};
+  if (request.state == OCCUPIED) {
     unsigned long elapsed = getOccupiedElapsed();
     // Do not send an occupied status after timer expiration
     if (elapsed >= occupiedDurationMs) {
@@ -377,41 +439,20 @@ void updateServerSync() {
     }
     unsigned long remainingMs = occupiedDurationMs - elapsed;
     //rounding up remianing seconds to the nearest second:
-    remainingSeconds = (remainingMs + 999UL) / 1000UL;
-    status = "occupied";
-  }
-  else if (currentState == FREE) {
-    status = "free";
-  }
-  else if (currentState == LUNCH_BREAK) {
-    status = "lunch_break";
-  }
-  else {
+    request.remainingSeconds = (remainingMs + 999UL) / 1000UL;
+  } else if (request.state != FREE && request.state != LUNCH_BREAK) {
     return;
   }
-  Serial.print("[API] Sending status: ");
-  Serial.println(status);
+
+  Serial.print("[API] Queuing status: ");
+  Serial.println(stateName(request.state));
+  if (xQueueOverwrite(syncRequestQueue, &request) != pdPASS) {
+    Serial.println("[API] Failed to queue synchronization request");
+    return;
+  }
+
   lastServerSyncAttempt = now;
   serverSyncAttempted = true;
-  bool success;
-
-  if (currentState == OCCUPIED) {
-    success = sendTableStatus(status, remainingSeconds);
-  }
-  else {
-    success = sendTableStatus(status);
-  }
-
-  if (success) {
-    serverSyncPending = false;
-    serverSyncSuccessful = true;
-    lastHeartbeatTime = millis();
-    Serial.println("[API] Synchronization successful");
-  }
-  else {
-    serverSyncPending = true;
-    Serial.println("[API] Synchronization failed. Retry scheduled.");
-  }
 }
 
 //==========MAIN FUNCTIONS==========
@@ -433,6 +474,23 @@ void setup() {
   Serial.println();
   Serial.println("[SYSTEM] TableBooker starting");
   Serial.println("[SYSTEM] Initial state: WAITING_FOR_CONNECTION");
+
+  syncRequestQueue = xQueueCreate(1, sizeof(SyncRequest));
+  syncResultQueue = xQueueCreate(1, sizeof(SyncResult));
+  if (syncRequestQueue == nullptr || syncResultQueue == nullptr) {
+    Serial.println("[ERROR] Failed to create server synchronization queues");
+    while (true) {
+      delay(1000);
+    }
+  }
+
+  if (xTaskCreate(serverSyncTask, "ServerSync", 8192, nullptr, 1, nullptr) != pdPASS) {
+    Serial.println("[ERROR] Failed to create server synchronization task");
+    while (true) {
+      delay(1000);
+    }
+  }
+
   setupWifi();
   updateLeds();
 }
