@@ -1,0 +1,64 @@
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: Arial, sans-serif;
+  background: #f3f5f8;
+  color: #202938;
+}
+
+.container {
+  max-width: 700px;
+  margin: 80px auto;
+  padding: 24px;
+}
+
+h1 {
+  font-size: 32px;
+  margin-bottom: 32px;
+}
+
+.status-card {
+  background: white;
+  padding: 32px;
+  border-radius: 16px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.06);
+}
+
+.label {
+  color: #718096;
+  font-size: 12px;
+  font-weight: bold;
+  letter-spacing: 1.5px;
+}
+
+.status-card h2 {
+  font-size: 24px;
+}
+
+.status-card p:last-child {
+  color: #718096;
+}
+
+
+.status-indicator {
+  display: inline-block;
+  padding: 12px 24px;
+  border-radius: 10px;
+  font-size: 28px;
+  font-weight: bold;
+  color: white;
+  margin: 16px 0;
+}
+
+.status-indicator.free {
+  background: #16a34a;
+}
+
+.status-indicator.occupied {
+  background: #dc2626;
+}
+

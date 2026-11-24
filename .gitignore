@@ -1,2 +1,16 @@
 .vscode/
 secrets.h
+
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+
+# Cloudflare local files
+.wrangler/
+
+# Local environment variables
+.env
+.env.local
+.env.*.local
