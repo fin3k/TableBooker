@@ -62,3 +62,19 @@ h1 {
   background: #dc2626;
 }
 
+.status-indicator.offline {
+  background: #374151;
+}
+
+.schedule-notice {
+  margin-bottom: 20px;
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: #e5e7eb;
+  color: #374151;
+  font-size: 14px;
+}
+
+.schedule-notice[hidden] {
+  display: none;
+}
