@@ -78,3 +78,23 @@ h1 {
 .schedule-notice[hidden] {
   display: none;
 }
+
+.last-known-status {
+  font-weight: bold;
+}
+
+.last-known-status.occupied {
+  color: #dc2626;
+}
+
+.last-known-status.free {
+  color: #16a34a;
+}
+
+.status-indicator.small {
+  font-size: 14px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  margin: 0;
+  vertical-align: middle;
+}

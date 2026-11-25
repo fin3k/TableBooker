@@ -7,11 +7,14 @@ let latestTableData = null;
 
 function updateTableStatus(data) {
   latestTableData = data;
+
   const now = Date.now();
-  const lastSeen = data.last_seen ? new Date(data.last_seen).getTime() : null;
+  const lastSeen = data.last_seen
+    ? new Date(data.last_seen).getTime()
+    : null;
 
   const isOffline =
-    lastSeen === null || now - lastSeen > 3 * 60 * 1000;
+    lastSeen === null || now - lastSeen > 1 * 60 * 1000;
 
   const isOccupied = data.status === "occupied";
 
@@ -24,16 +27,26 @@ function updateTableStatus(data) {
 
   const lastKnownStatus = isOccupied ? "Occupied" : "Free";
 
+  const lastSeenHtml = lastSeen !== null
+    ? `<p>Last seen online: ${new Date(lastSeen).toLocaleString("pl-PL")}</p>`
+    : `<p>Last seen online: Unknown</p>`;
+
   let statusHtml = "";
 
   if (isOffline) {
     statusHtml = `
       <div class="status-indicator offline">OFFLINE</div>
-      <p>Last known status: ${lastKnownStatus}</p>
+      <p>
+        Last known status:
+        <span class="status-indicator small ${isOccupied ? "occupied" : "free"}">
+          ${lastKnownStatus.toUpperCase()}
+        </span>
+      </p>
       ${isOccupied && releaseTime
-        ? `<p>Reservation was supposed to end at: ${releaseTime}</p>`
+        ? `<p>Scheduled release: ${releaseTime}</p>`
         : ""
       }
+      ${lastSeenHtml}
     `;
   } else {
     statusHtml = `
@@ -41,16 +54,13 @@ function updateTableStatus(data) {
         ${isOccupied ? "OCCUPIED" : "FREE"}
       </div>
       ${isOccupied && releaseTime
-        ? `<p>Planned release: ${releaseTime}</p>`
+        ? `<p>Booking ends at: ${releaseTime}</p>`
         : ""
       }
     `;
   }
 
-  document.querySelector("#table-status").innerHTML = `
-    ${statusHtml}
-    <p>Last update: ${new Date(data.updated_at).toLocaleString("pl-PL")}</p>
-  `;
+  document.querySelector("#table-status").innerHTML = statusHtml;
 }
 
 
@@ -123,9 +133,18 @@ function updateScheduleNotice() {
     isWorkingDay && isWorkingHour;
 }
 
+// Update schedule notice when the page becomes visible
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) {
+    loadTableStatus();
+  }
+});
+
 subscribeToTableChanges();
 loadTableStatus();
 updateScheduleNotice();
+
+//checking if the table is online every 15 sec
 setInterval(() => {
   if (latestTableData) {
     updateTableStatus(latestTableData);
