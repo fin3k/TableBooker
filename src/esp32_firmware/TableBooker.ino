@@ -301,11 +301,8 @@ void updateLeds() {
   int litRedLedCount = 0;
   bool blinkLastLed = false;
   
-  //during lunch break, all red LEDs are ON
-  if (currentState == LUNCH_BREAK) {
-    litRedLedCount = redLedCount;
-  //In OCCUPIED state, the red LEDs represent the remaining time
-  } else if (currentState == OCCUPIED) {
+  // In OCCUPIED state, the red LEDs represent the remaining time.
+  if (currentState == OCCUPIED) {
     unsigned long elapsed = getOccupiedElapsed();
     if (elapsed < occupiedDurationMs) {
       // Four LEDs represent four quarters of the timer.
@@ -320,7 +317,9 @@ void updateLeds() {
     }
   }
   for (int i = 0; i < redLedCount; i++) {
-    bool ledOn = (i < litRedLedCount);
+    bool ledOn = currentState == LUNCH_BREAK
+        ? (redLedPins[i] == 37 || redLedPins[i] == 3)
+        : (i < litRedLedCount);
     // Only the remaining LED blinks during the final interval.
     if (blinkLastLed && i == 0) {
       ledOn = blinkLED(blinkIntervalMs);
