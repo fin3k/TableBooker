@@ -14,7 +14,7 @@ function updateTableStatus(data) {
     : null;
 
   const isOffline =
-    lastSeen === null || now - lastSeen > 1 * 60 * 1000;
+    lastSeen === null || now - lastSeen > 3 * 60 * 1000;
 
   const isOccupied = data.status === "occupied";
 
@@ -28,12 +28,44 @@ function updateTableStatus(data) {
   const lastKnownStatus = isOccupied ? "Occupied" : "Free";
 
   const lastSeenHtml = lastSeen !== null
-    ? `<p>Last seen online: ${new Date(lastSeen).toLocaleString("pl-PL")}</p>`
-    : `<p>Last seen online: Unknown</p>`;
+    ? `<p>Last seen: ${new Date(lastSeen).toLocaleString("pl-PL")}</p>`
+    : `<p>Last seen: Unknown</p>`;
+
+  // Check lunch-break hours using Warsaw local time.
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Europe/Warsaw",
+    weekday: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23"
+  }).formatToParts(new Date());
+
+  const weekday = parts.find((part) => part.type === "weekday").value;
+  const hour = Number(parts.find((part) => part.type === "hour").value);
+  const minute = Number(parts.find((part) => part.type === "minute").value);
+
+  const isWorkingDay = ["Mon", "Tue", "Wed", "Thu", "Fri"].includes(weekday);
+  const minutesSinceMidnight = hour * 60 + minute;
+  const isLunchBreak =
+    isWorkingDay &&
+    minutesSinceMidnight >= 12 * 60 &&
+    minutesSinceMidnight < 13 * 60;
 
   let statusHtml = "";
 
-  if (isOffline) {
+  if (isLunchBreak) {
+    statusHtml = `
+      <div class="status-indicator offline">LUNCH BREAK</div>
+      <p>Lunch break ends at 13:00.</p>
+      ${isOffline
+        ? `
+          <p>Table is offline.</p>
+          ${lastSeenHtml}
+        `
+        : ""
+      }
+    `;
+  } else if (isOffline) {
     statusHtml = `
       <div class="status-indicator offline">OFFLINE</div>
       <p>
