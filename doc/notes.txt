@@ -1,0 +1,6 @@
+Settings Arduino IDE: 
+
+Board:			ESP32S2 Dev Module
+USB CDC On Boot:	Enabled
+Upload Mode:		Internal USB
+Port:			port COM seens after BOOT + RESET
