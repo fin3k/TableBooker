@@ -1,5 +1,6 @@
 .vscode/
 secrets.h
+doc/secrets_lte.txt
 
 # Dependencies
 node_modules/

@@ -8,7 +8,7 @@
 #include "SupabaseApi.h"
 #include <time.h>
 
-#define BUZZER_ON 0
+#define BUZZER_ON 1
 #define WIFI_TIMEOUT_MS 10000UL
 #define HEARTBEAT_INTERVAL_MS 60000UL
 #define SERVER_SYNC_RETRY_MS 10000UL
