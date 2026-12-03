@@ -137,7 +137,7 @@ void setState(SystemState newState) {
 
 void setupWifi() {
   WiFi.mode(WIFI_STA);
-  WiFi.setAutoReconnect(true);
+  WiFi.setAutoReconnect(false);
   WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
   Serial.print("[WiFi] Connecting to: ");
   Serial.println(WIFI_SSID);
@@ -148,18 +148,29 @@ bool updateWiFi() {
   bool connected = (WiFi.status() == WL_CONNECTED);
   static unsigned long lastWifiRetryTime = millis();
   static bool wasWifiConnected = false;
+  static unsigned int consecutiveWifiRetries = 0;
 
   if (connected && !wasWifiConnected) {
     Serial.println("[WiFi] Connected!");
     Serial.print("[WiFi] IP address: ");
     Serial.println(WiFi.localIP());
   }
+  if (connected) {
+    consecutiveWifiRetries = 0;
+  }
   if (!connected && wasWifiConnected) {
     Serial.println("[WiFi] Connection lost");
   }
   if (!connected && (now - lastWifiRetryTime >= WIFI_TIMEOUT_MS)) {
     Serial.println("[WiFi] Retrying connection...");
-    WiFi.reconnect();
+    consecutiveWifiRetries++;
+    if (consecutiveWifiRetries >= 3) {
+      Serial.println("[WiFi] Reinitializing connection with saved credentials");
+      WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+      consecutiveWifiRetries = 0;
+    } else {
+      WiFi.reconnect();
+    }
     lastWifiRetryTime = now;
   }
 
