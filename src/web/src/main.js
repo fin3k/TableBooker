@@ -136,7 +136,10 @@ document.querySelector("#app").innerHTML = `
   <main class="container">
     <h1>TechHub Table Status</h1>
     <div id="schedule-notice" class="schedule-notice" hidden>
-      The system is scheduled to operate on weekdays from 7:00 AM to 5:00 PM.
+      The system is scheduled to operate on weekdays from 7:00 to 17:00.
+    </div>
+    <div class="repair-notice">
+      Device is in repair, should be available again 11.12.2026 in the afternoon
     </div>
     <div class="status-card">
       <p class="label">FOOSBALL TABLE</p>

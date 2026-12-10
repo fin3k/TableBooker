@@ -44,11 +44,14 @@ struct SyncResult {
 // Pin configuration
 const int redLedPins[] = {35, 37, 3, 5};
 const int greenLedPin = 7;
-const int whiteLedPin = 33;
 const int freeButtonPin = 18;
 const int occupiedButtonPin = 16;
 const int buzzerPin = 38;
 const int redLedCount = 4;
+const int whiteLedPin = 33;
+const int whiteLedPWMFreq = 5000;
+const int whiteLedPWMResolution = 8;
+const int whiteLedPWMBrightness = 5; 
 
 // Occupancy timer configuration
 const unsigned long occupiedDurationMs = OCCUPIED_TIME_MINUTES * 60UL * 1000UL;
@@ -269,6 +272,7 @@ void updateStateMachine(bool connection_stable) {
       bool timerExpired = getOccupiedElapsed() >= occupiedDurationMs;
       if (isTimeForLunchBreak()) {
         setState(LUNCH_BREAK);
+        startBeeps(1, longBeepDuration);
       } else if (timerExpired) {
         setState(FREE);
         startBeeps(1, longBeepDuration);
@@ -303,9 +307,9 @@ void updateLeds() {
 
   //------------White LED-------------*/ 
   if (WiFi.status() == WL_CONNECTED) {
-    digitalWrite(whiteLedPin, HIGH);
+    ledcWrite(whiteLedPin, whiteLedPWMBrightness);
   } else {
-    digitalWrite(whiteLedPin, blinkLED(blinkIntervalMs) ? HIGH : LOW);
+    ledcWrite(whiteLedPin, blinkLED(blinkIntervalMs) ? whiteLedPWMBrightness : 0);
   }
 
   //------------Red LEDs-------------*/
@@ -475,11 +479,12 @@ void setup() {
     digitalWrite(redLedPins[i], LOW);
   }
   pinMode(greenLedPin, OUTPUT);
-  pinMode(whiteLedPin, OUTPUT);
   pinMode(freeButtonPin, INPUT_PULLUP);
   pinMode(occupiedButtonPin, INPUT_PULLUP);
   pinMode(buzzerPin, OUTPUT);
   digitalWrite(buzzerPin, LOW);
+  ledcAttach(whiteLedPin, whiteLedPWMFreq, whiteLedPWMResolution);
+  ledcWrite(whiteLedPin, 0);
 
   Serial.println();
   Serial.println("[SYSTEM] TableBooker starting");

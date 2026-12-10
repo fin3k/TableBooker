@@ -67,7 +67,7 @@ h1 {
 }
 
 .schedule-notice {
-  margin-bottom: 20px;
+  margin-bottom: 0;
   padding: 12px 16px;
   border-radius: 8px;
   background: #e5e7eb;
@@ -77,6 +77,18 @@ h1 {
 
 .schedule-notice[hidden] {
   display: none;
+}
+
+.repair-notice {
+  margin-top: 20px;
+  margin-bottom: 20px;
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: #b81818;
+  color: white;
+  font-size: 14px;
+  font-weight: bold;
+  text-align: center;
 }
 
 .last-known-status {
@@ -106,19 +118,19 @@ h1 {
   flex-wrap: wrap;
   gap: 8px;
   padding: 10px 16px;
-  background-color: #fff8e6;
-  color: #664d03;
+  background-color: #e8edf3;
+  color: #374151;
   font-size: 13px;
   text-align: center;
-  border-bottom: 1px solid #f0dfb0;
+  border-bottom: 1px solid #d5dde7;
 }
 
 .beta-badge {
   display: inline-block;
   padding: 3px 8px;
   border-radius: 4px;
-  background-color: #f5c542;
-  color: #493600;
+  background-color: #d5dde7;
+  color: #374151;
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.5px;
