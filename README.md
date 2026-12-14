@@ -117,16 +117,10 @@ It:
 - validates `x-device-token`;
 - accepts only supported statuses;
 - limits `remaining_seconds` to 1-1200 seconds;
-- updates `foosball_table_status` for the `foosball` table;
-- updates `status`, `occupied_till`, `last_seen`, and `updated_at`;
+- updates `status`, `occupied_till`, `last_seen`, and `updated_at` in the table;
 - returns the resulting status and booking information.
 
-The web application uses the Supabase table and channel:
-
-- Table: `foosball_table_status`
-- Table ID: `foosball`
-- Realtime channel: `foosball-status`
-- Realtime event: PostgreSQL `UPDATE`
+The web application uses the Supabase table.
 
 ## Web Application
 
